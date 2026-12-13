@@ -1,0 +1,159 @@
+import 'dart:async';
+import 'dart:math' as math;
+
+import 'package:device_rating_monitor/models/device_model.dart';
+import 'package:device_rating_monitor/models/sensor_reading.dart';
+import 'package:device_rating_monitor/services/connection_simulator.dart';
+import 'package:device_rating_monitor/services/device_simulator.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+void main() {
+  group('ConnectionSimulator', () {
+    test('buffers readings while device is offline and flushes backlog on reconnect', () async {
+      final simulator = DeviceSimulator();
+      addTearDown(simulator.dispose);
+
+      final delivered = <SensorReading>[];
+      final connection = ConnectionSimulator(
+        deviceIds: simulator.deviceIds,
+        onDeliverReading: delivered.add,
+        autoDisconnectEnabled: false,
+        autoSyncOnReconnect: true,
+      );
+      addTearDown(connection.dispose);
+
+      final sub = simulator.readings.listen(connection.handleGeneratedReading);
+      addTearDown(sub.cancel);
+
+      // Slot 1: all 15 devices online -> 15 delivered immediately
+      simulator.emitSlotsForTesting(1);
+      await Future<void>.delayed(Duration.zero);
+      expect(delivered.length, 15);
+      expect(connection.totalBufferedCount, 0);
+
+      // Take DEVICE_03 offline; other 14 stay online
+      connection.setDeviceOnline('DEVICE_03', false);
+      expect(connection.statusOf('DEVICE_03'), DeviceStatus.offline);
+      expect(connection.statusOf('DEVICE_01'), DeviceStatus.online);
+
+      // Emit 10 slots (200 ms): 14 online devices * 10 = 140 delivered;
+      // DEVICE_03 buffers 10 readings in its backlog.
+      simulator.emitSlotsForTesting(10);
+      await Future<void>.delayed(Duration.zero);
+
+      expect(delivered.length, 15 + 140);
+      expect(connection.bufferedCountOf('DEVICE_03'), 10);
+      expect(connection.totalBufferedCount, 10);
+
+      // Reconnect DEVICE_03: all 10 buffered readings flush automatically
+      connection.setDeviceOnline('DEVICE_03', true, manualOverride: false);
+      expect(connection.statusOf('DEVICE_03'), DeviceStatus.online);
+      expect(connection.bufferedCountOf('DEVICE_03'), 0);
+      expect(delivered.length, 15 + 150);
+
+      final device3Delivered = delivered
+          .where((r) => r.deviceId == 'DEVICE_03')
+          .map((r) => r.sequenceNumber)
+          .toList();
+      expect(device3Delivered, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
+    });
+
+    test('independent connectivity: multiple devices can be offline simultaneously', () async {
+      final simulator = DeviceSimulator();
+      addTearDown(simulator.dispose);
+
+      final delivered = <SensorReading>[];
+      final connection = ConnectionSimulator(
+        deviceIds: simulator.deviceIds,
+        onDeliverReading: delivered.add,
+        autoDisconnectEnabled: false,
+        autoSyncOnReconnect: true,
+      );
+      addTearDown(connection.dispose);
+
+      final sub = simulator.readings.listen(connection.handleGeneratedReading);
+      addTearDown(sub.cancel);
+
+      connection.setDeviceOnline('DEVICE_01', false);
+      connection.setDeviceOnline('DEVICE_07', false);
+
+      simulator.emitSlotsForTesting(5);
+      await Future<void>.delayed(Duration.zero);
+
+      expect(connection.bufferedCountOf('DEVICE_01'), 5);
+      expect(connection.bufferedCountOf('DEVICE_07'), 5);
+      expect(connection.bufferedCountOf('DEVICE_02'), 0);
+      expect(delivered.length, 13 * 5);
+
+      // Reconnect only DEVICE_01
+      connection.setDeviceOnline('DEVICE_01', true);
+      expect(connection.bufferedCountOf('DEVICE_01'), 0);
+      expect(connection.bufferedCountOf('DEVICE_07'), 5);
+      expect(delivered.length, 14 * 5);
+    });
+
+    test('injectDropNext drops specified readings for gap testing', () async {
+      final simulator = DeviceSimulator();
+      addTearDown(simulator.dispose);
+
+      final delivered = <SensorReading>[];
+      final connection = ConnectionSimulator(
+        deviceIds: simulator.deviceIds,
+        onDeliverReading: delivered.add,
+        autoDisconnectEnabled: false,
+        autoSyncOnReconnect: true,
+      );
+      addTearDown(connection.dispose);
+
+      final sub = simulator.readings.listen(connection.handleGeneratedReading);
+      addTearDown(sub.cancel);
+
+      simulator.emitSlotsForTesting(2); // seq 1, 2
+      await Future<void>.delayed(Duration.zero);
+
+      connection.injectDropNext('DEVICE_05', count: 3); // drops seq 3, 4, 5
+      simulator.emitSlotsForTesting(5); // seq 3, 4, 5, 6, 7
+      await Future<void>.delayed(Duration.zero);
+
+      final seqs = delivered
+          .where((r) => r.deviceId == 'DEVICE_05')
+          .map((r) => r.sequenceNumber)
+          .toList();
+      expect(seqs, [1, 2, 6, 7]);
+    });
+
+    test('random disconnection transitions offline then back online', () async {
+      final transitions = <DeviceStatus>[];
+      final reconnected = Completer<void>();
+      late final ConnectionSimulator connection;
+      connection = ConnectionSimulator(
+        deviceIds: const ['DEVICE_01'],
+        onDeliverReading: (_) {},
+        autoDisconnectEnabled: true,
+        onStateChanged: (id) {
+          final status = connection.statusOf(id);
+          transitions.add(status);
+          if (transitions.length == 2 && !reconnected.isCompleted) {
+            reconnected.complete();
+          }
+        },
+        minOnlineInterval: const Duration(milliseconds: 20),
+        maxOnlineInterval: const Duration(milliseconds: 30),
+        minDisconnectDuration: const Duration(milliseconds: 50),
+        maxDisconnectDuration: const Duration(milliseconds: 80),
+        random: math.Random(42),
+      );
+      addTearDown(connection.dispose);
+
+      connection.start();
+      expect(connection.statusOf('DEVICE_01'), DeviceStatus.online);
+
+      await reconnected.future.timeout(const Duration(seconds: 2));
+      expect(transitions.take(2).toList(), [
+        DeviceStatus.offline,
+        DeviceStatus.online,
+      ]);
+    });
+  });
+}
+
