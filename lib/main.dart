@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import 'providers/monitoring_provider.dart';
 import 'screens/monitoring_dashboard.dart';
 
+
 void main() {
   runApp(const DeviceMonitorApp());
 }
