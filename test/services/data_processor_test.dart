@@ -161,6 +161,35 @@ void main() {
         [100, 101, 102, 103, 104, 105, 106, 107, 108],
       );
     });
+
+    test('markPermanentlyLost prevents late or duplicate readings from filling the gap', () {
+      final processor = DataProcessor(deviceIds: const ['DEVICE_01']);
+
+      processor.ingest(makeReading(1));
+      processor.ingest(makeReading(2));
+
+      // Permanently lose sequence 3..12
+      for (var seq = 3; seq <= 12; seq++) {
+        processor.markPermanentlyLost('DEVICE_01', seq);
+      }
+
+      processor.ingest(makeReading(13));
+      processor.ingest(makeReading(14));
+
+      // Even if a late or duplicate reading arrives for seq 5, it is rejected
+      expect(processor.ingest(makeReading(5)), IngestResult.duplicate);
+
+      final snapshot = processor.buildDeviceSnapshot(
+        'DEVICE_01',
+        status: DeviceStatus.online,
+        bufferedCount: 0,
+      );
+      expect(snapshot.unresolvedMissingCount, 10);
+      expect(
+        snapshot.readings.map((r) => r.sequenceNumber).toList(),
+        [1, 2, 13, 14],
+      );
+    });
   });
 }
 

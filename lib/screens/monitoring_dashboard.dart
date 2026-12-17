@@ -215,10 +215,10 @@ class _MonitoringDashboardState extends State<MonitoringDashboard> {
                           ? 2
                           : 1;
                   final aspectRatio = crossAxisCount == 3
-                      ? 1.45
+                      ? 1.30
                       : crossAxisCount == 2
-                          ? 1.55
-                          : 1.75;
+                          ? 1.40
+                          : 1.55;
 
                   return GridView.builder(
                     itemCount: deviceIds.length,

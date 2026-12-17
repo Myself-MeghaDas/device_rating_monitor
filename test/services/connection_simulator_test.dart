@@ -18,7 +18,6 @@ void main() {
         deviceIds: simulator.deviceIds,
         onDeliverReading: delivered.add,
         autoDisconnectEnabled: false,
-        autoSyncOnReconnect: true,
       );
       addTearDown(connection.dispose);
 
@@ -67,7 +66,6 @@ void main() {
         deviceIds: simulator.deviceIds,
         onDeliverReading: delivered.add,
         autoDisconnectEnabled: false,
-        autoSyncOnReconnect: true,
       );
       addTearDown(connection.dispose);
 
@@ -101,7 +99,6 @@ void main() {
         deviceIds: simulator.deviceIds,
         onDeliverReading: delivered.add,
         autoDisconnectEnabled: false,
-        autoSyncOnReconnect: true,
       );
       addTearDown(connection.dispose);
 
@@ -153,6 +150,17 @@ void main() {
         DeviceStatus.offline,
         DeviceStatus.online,
       ]);
+    });
+
+    test('autoDisconnectEnabled and autoSyncOnReconnect default to true', () {
+      final connection = ConnectionSimulator(
+        deviceIds: const ['DEVICE_01'],
+        onDeliverReading: (_) {},
+      );
+      addTearDown(connection.dispose);
+
+      expect(connection.autoDisconnectEnabled, isTrue);
+      expect(connection.autoSyncOnReconnect, isTrue);
     });
   });
 }

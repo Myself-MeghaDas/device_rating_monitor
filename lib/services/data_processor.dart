@@ -17,6 +17,7 @@ class _DeviceDataState {
   final List<SensorReading> readings = [];
   final Set<int> seenSequences = {};
   final Set<int> unresolvedMissingSequences = {};
+  final Set<int> permanentlyLostSequences = {};
 
   int? highestSequenceSeen;
   SensorReading? latestReading;
@@ -76,8 +77,9 @@ class DataProcessor {
     final reading = rawReading.stampReceived(_nowProvider().toUtc());
     final seq = reading.sequenceNumber;
 
-    // 1. Duplicate check.
-    if (state.seenSequences.contains(seq)) {
+    // 1. Duplicate or permanently-lost sequence check.
+    if (state.seenSequences.contains(seq) ||
+        state.permanentlyLostSequences.contains(seq)) {
       state.duplicateCount += 1;
       state.version += 1;
       return IngestResult.duplicate;
@@ -181,6 +183,16 @@ class DataProcessor {
     );
   }
 
+  /// Marks [sequenceNumber] as permanently lost for [deviceId] so late or
+  /// duplicate arrivals can never fill the gap.
+  void markPermanentlyLost(String deviceId, int sequenceNumber) {
+    final state = _devices[deviceId];
+    if (state == null) return;
+    state.permanentlyLostSequences.add(sequenceNumber);
+    state.unresolvedMissingSequences.add(sequenceNumber);
+    state.version += 1;
+  }
+
   /// Clears all processed readings and counters across all devices.
   void reset() {
     _totalProcessed = 0;
@@ -188,6 +200,7 @@ class DataProcessor {
       state.readings.clear();
       state.seenSequences.clear();
       state.unresolvedMissingSequences.clear();
+      state.permanentlyLostSequences.clear();
       state.highestSequenceSeen = null;
       state.latestReading = null;
       state.latestDeviceTimestamp = null;
@@ -242,6 +255,8 @@ class DataProcessor {
     if (evictedAny && state.readings.isNotEmpty) {
       final oldestRetainedSeq = state.readings.first.sequenceNumber;
       state.unresolvedMissingSequences
+          .removeWhere((seq) => seq < oldestRetainedSeq);
+      state.permanentlyLostSequences
           .removeWhere((seq) => seq < oldestRetainedSeq);
     }
   }

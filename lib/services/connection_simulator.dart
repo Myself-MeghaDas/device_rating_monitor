@@ -30,6 +30,12 @@ typedef ReadingDeliveryCallback = void Function(SensorReading reading);
 /// Callback invoked when a device's connectivity state or backlog count changes.
 typedef ConnectionStateChangedCallback = void Function(String deviceId);
 
+/// Callback invoked when a reading is permanently discarded (lost).
+typedef PermanentLossCallback = void Function(
+  String deviceId,
+  int sequenceNumber,
+);
+
 /// Simulates independent per-device network connectivity, offline buffering,
 /// automatic backlog recovery, and manual fault injection.
 ///
@@ -40,12 +46,13 @@ class ConnectionSimulator {
     required List<String> deviceIds,
     required this.onDeliverReading,
     this.onStateChanged,
+    this.onPermanentLoss,
     this.minDisconnectDuration = const Duration(seconds: 2),
     this.maxDisconnectDuration = const Duration(seconds: 5),
     this.minOnlineInterval = const Duration(seconds: 6),
     this.maxOnlineInterval = const Duration(seconds: 16),
-    this.autoDisconnectEnabled = false,
-    this.autoSyncOnReconnect = false,
+    this.autoDisconnectEnabled = true,
+    this.autoSyncOnReconnect = true,
     math.Random? random,
   }) : _random = random ?? math.Random() {
     for (final id in deviceIds) {
@@ -55,6 +62,7 @@ class ConnectionSimulator {
 
   final ReadingDeliveryCallback onDeliverReading;
   final ConnectionStateChangedCallback? onStateChanged;
+  final PermanentLossCallback? onPermanentLoss;
   final Duration minDisconnectDuration;
   final Duration maxDisconnectDuration;
   final Duration minOnlineInterval;
@@ -109,8 +117,11 @@ class ConnectionSimulator {
     _isRunning = true;
     if (autoDisconnectEnabled) {
       for (final state in _states.values) {
-        if (!state.manualOverride && state.status == DeviceStatus.online) {
+        if (state.manualOverride) continue;
+        if (state.status == DeviceStatus.online) {
           _scheduleNextDisconnect(state);
+        } else {
+          _scheduleReconnect(state);
         }
       }
     }
@@ -162,6 +173,8 @@ class ConnectionSimulator {
 
     if (state.dropRemaining > 0) {
       state.dropRemaining -= 1;
+      onPermanentLoss?.call(reading.deviceId, reading.sequenceNumber);
+      onStateChanged?.call(reading.deviceId);
       return;
     }
 

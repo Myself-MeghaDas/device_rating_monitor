@@ -30,6 +30,7 @@ class MonitoringProvider extends ChangeNotifier {
           deviceIds: ids,
           onDeliverReading: _handleDeliveredReading,
           onStateChanged: _markDeviceDirty,
+          onPermanentLoss: _dataProcessor.markPermanentlyLost,
         );
 
     for (final id in ids) {

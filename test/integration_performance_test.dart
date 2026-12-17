@@ -7,6 +7,7 @@ import 'package:device_rating_monitor/screens/monitoring_dashboard.dart';
 import 'package:device_rating_monitor/services/connection_simulator.dart';
 import 'package:device_rating_monitor/services/data_processor.dart';
 import 'package:device_rating_monitor/services/device_simulator.dart';
+import 'package:device_rating_monitor/widgets/sensor_line_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
@@ -22,7 +23,6 @@ void main() {
         deviceIds: simulator.deviceIds,
         onDeliverReading: processor.ingest,
         autoDisconnectEnabled: false,
-        autoSyncOnReconnect: true,
       );
       addTearDown(connection.dispose);
 
@@ -163,9 +163,8 @@ void main() {
       expect(provider.isHostNetworkOnline, isTrue);
       expect(provider.snapshotFor('DEVICE_01').isOffline, isTrue);
 
-      // Manually turn DEVICE_01 back ON and sync its backlog
+      // Manually turn DEVICE_01 back ON -> autoSyncOnReconnect flushes backlog
       provider.toggleDeviceConnection('DEVICE_01');
-      provider.syncOfflineBacklogs();
       provider.stop();
       expect(provider.snapshotFor('DEVICE_01').isOnline, isTrue);
       expect(provider.snapshotFor('DEVICE_01').bufferedCount, 0);
@@ -193,6 +192,7 @@ void main() {
       expect(find.text('Go Online'), findsNothing);
       expect(find.text('Drop'), findsNothing);
       expect(find.text('Delay'), findsNothing);
+      expect(find.text('Lose 10 Readings'), findsWidgets);
       expect(find.byTooltip('Offline Storage & Sync'), findsOneWidget);
 
       // Toggle DEVICE_01 offline via its header Switch, then back online
@@ -281,6 +281,52 @@ void main() {
         find.text('Wi-Fi / Network restored — device is back online'),
         findsOneWidget,
       );
+    });
+
+    test('Lose 10 Readings permanently discards next 10 readings for selected device only and leaves permanent chart gap', () async {
+      final simulator = DeviceSimulator();
+      final provider = MonitoringProvider(
+        deviceSimulator: simulator,
+        uiRefreshInterval: const Duration(milliseconds: 20),
+        monitorPlatformConnectivity: false,
+      )..setAutoDisconnectEnabled(false);
+      addTearDown(provider.dispose);
+
+      provider.start();
+
+      // Emit seq 1..3 for all devices
+      simulator.emitSlotsForTesting(3);
+      await Future<void>.delayed(const Duration(milliseconds: 35));
+
+      // Trigger Lose 10 Readings on DEVICE_01
+      provider.injectDropNext('DEVICE_01', count: 10);
+
+      // Even if DEVICE_01 goes offline during those 10 readings, they must be
+      // discarded (not buffered in offline backlog).
+      provider.toggleDeviceConnection('DEVICE_01');
+      simulator.emitSlotsForTesting(10); // seq 4..13
+      await Future<void>.delayed(const Duration(milliseconds: 35));
+
+      expect(provider.snapshotFor('DEVICE_01').bufferedCount, 0);
+
+      // Reconnect DEVICE_01 and emit seq 14..16 (which buffer/deliver normally)
+      provider.toggleDeviceConnection('DEVICE_01');
+      simulator.emitSlotsForTesting(3); // seq 14..16
+      await Future<void>.delayed(const Duration(milliseconds: 35));
+      provider.stop();
+
+      final d1 = provider.snapshotFor('DEVICE_01');
+      final d2 = provider.snapshotFor('DEVICE_02');
+
+      // DEVICE_01 permanently lost seq 4..13 (10 readings); DEVICE_02 kept all 16
+      expect(d1.processedCount, 6);
+      expect(d1.unresolvedMissingCount, 10);
+      expect(d1.readings.map((r) => r.sequenceNumber).toList(), [1, 2, 3, 14, 15, 16]);
+      expect(buildContiguousSegments(d1.readings).length, 2);
+
+      expect(d2.processedCount, 16);
+      expect(d2.unresolvedMissingCount, 0);
+      expect(buildContiguousSegments(d2.readings).length, 1);
     });
   });
 }
