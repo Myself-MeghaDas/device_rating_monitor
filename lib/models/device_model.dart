@@ -20,6 +20,8 @@ class DeviceSnapshot {
     required this.status,
     required this.latestReading,
     required this.bufferedCount,
+    required this.syncedCount,
+    required this.permanentlyLostCount,
     required this.processedCount,
     required this.unresolvedMissingCount,
     required this.duplicateCount,
@@ -38,6 +40,8 @@ class DeviceSnapshot {
       status: DeviceStatus.online,
       latestReading: null,
       bufferedCount: 0,
+      syncedCount: 0,
+      permanentlyLostCount: 0,
       processedCount: 0,
       unresolvedMissingCount: 0,
       duplicateCount: 0,
@@ -53,6 +57,8 @@ class DeviceSnapshot {
   final DeviceStatus status;
   final SensorReading? latestReading;
   final int bufferedCount;
+  final int syncedCount;
+  final int permanentlyLostCount;
   final int processedCount;
   final int unresolvedMissingCount;
   final int duplicateCount;
@@ -72,11 +78,20 @@ class DeviceSnapshot {
         other.deviceId == deviceId &&
         other.version == version &&
         other.status == status &&
-        other.bufferedCount == bufferedCount;
+        other.bufferedCount == bufferedCount &&
+        other.syncedCount == syncedCount &&
+        other.permanentlyLostCount == permanentlyLostCount;
   }
 
   @override
-  int get hashCode => Object.hash(deviceId, version, status, bufferedCount);
+  int get hashCode => Object.hash(
+        deviceId,
+        version,
+        status,
+        bufferedCount,
+        syncedCount,
+        permanentlyLostCount,
+      );
 }
 
 /// Immutable aggregate KPI snapshot for the dashboard header.

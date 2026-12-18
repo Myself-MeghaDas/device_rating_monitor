@@ -93,9 +93,8 @@ class DeviceCard extends StatelessWidget {
                 ],
               ),
               const SizedBox(height: 6),
-              // Primary Metrics Row
+              // Primary Metrics Row (Value, Sequence, Device Timestamp)
               Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   _MetricChip(
                     label: 'VALUE',
@@ -104,12 +103,45 @@ class DeviceCard extends StatelessWidget {
                         ? const Color(0xFF38BDF8)
                         : const Color(0xFFFBBF24),
                   ),
+                  const SizedBox(width: 12),
                   _MetricChip(label: 'SEQ', value: seqText),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Align(
+                      alignment: Alignment.centerRight,
+                      child: _MetricChip(
+                        label: 'DEVICE TS',
+                        value: tsText,
+                        valueColor: const Color(0xFF94A3B8),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 5),
+              // Backlog & Loss Counters Row (Buffered, Synced, Lost, Gap)
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
                   _MetricChip(
                     label: 'BUF',
                     value: '${snapshot.bufferedCount}',
                     valueColor: snapshot.bufferedCount > 0
                         ? const Color(0xFFF59E0B)
+                        : Colors.white70,
+                  ),
+                  _MetricChip(
+                    label: 'SYNCED',
+                    value: '${snapshot.syncedCount}',
+                    valueColor: snapshot.syncedCount > 0
+                        ? const Color(0xFF10B981)
+                        : Colors.white70,
+                  ),
+                  _MetricChip(
+                    label: 'LOST',
+                    value: '${snapshot.permanentlyLostCount}',
+                    valueColor: snapshot.permanentlyLostCount > 0
+                        ? const Color(0xFFF43F5E)
                         : Colors.white70,
                   ),
                   _MetricChip(
@@ -120,16 +152,6 @@ class DeviceCard extends StatelessWidget {
                         : Colors.white70,
                   ),
                 ],
-              ),
-              const SizedBox(height: 4),
-              Text(
-                'Device TS: $tsText',
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  color: Color(0xFF94A3B8),
-                  fontSize: 10.5,
-                  fontFeatures: [FontFeature.tabularFigures()],
-                ),
               ),
               const SizedBox(height: 6),
               // Real-time line chart

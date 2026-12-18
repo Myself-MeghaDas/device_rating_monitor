@@ -17,6 +17,8 @@ class _DeviceNetworkState {
   int dropRemaining = 0;
   int delayRemaining = 0;
   Duration delayDuration = const Duration(seconds: 2);
+  int syncedCount = 0;
+  int permanentlyLostCount = 0;
 
   Timer? disconnectTimer;
   Timer? reconnectTimer;
@@ -102,6 +104,16 @@ class ConnectionSimulator {
     return _states[deviceId]?.backlog.length ?? 0;
   }
 
+  /// Returns the cumulative number of buffered readings synced for [deviceId].
+  int syncedCountOf(String deviceId) {
+    return _states[deviceId]?.syncedCount ?? 0;
+  }
+
+  /// Returns the cumulative number of readings permanently lost for [deviceId].
+  int permanentlyLostCountOf(String deviceId) {
+    return _states[deviceId]?.permanentlyLostCount ?? 0;
+  }
+
   /// Total buffered readings across all devices.
   int get totalBufferedCount {
     var total = 0;
@@ -155,6 +167,8 @@ class ConnectionSimulator {
       state.manualOverride = false;
       state.dropRemaining = 0;
       state.delayRemaining = 0;
+      state.syncedCount = 0;
+      state.permanentlyLostCount = 0;
       state.activeOutageId = null;
       onStateChanged?.call(state.deviceId);
     }
@@ -173,6 +187,7 @@ class ConnectionSimulator {
 
     if (state.dropRemaining > 0) {
       state.dropRemaining -= 1;
+      state.permanentlyLostCount += 1;
       onPermanentLoss?.call(reading.deviceId, reading.sequenceNumber);
       onStateChanged?.call(reading.deviceId);
       return;
@@ -296,6 +311,7 @@ class ConnectionSimulator {
     while (state.backlog.isNotEmpty) {
       final buffered = state.backlog.removeFirst();
       onDeliverReading(buffered);
+      state.syncedCount += 1;
       count += 1;
     }
 
@@ -351,6 +367,7 @@ class ConnectionSimulator {
       while (state.backlog.isNotEmpty) {
         final buffered = state.backlog.removeFirst();
         onDeliverReading(buffered);
+        state.syncedCount += 1;
       }
       _markOutageSynced(state.deviceId);
     }

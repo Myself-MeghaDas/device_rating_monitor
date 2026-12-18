@@ -162,6 +162,93 @@ void main() {
       expect(connection.autoDisconnectEnabled, isTrue);
       expect(connection.autoSyncOnReconnect, isTrue);
     });
+
+    test('tracks syncedCount across multiple auto-sync and manual-sync cycles without double counting', () async {
+      final simulator = DeviceSimulator();
+      addTearDown(simulator.dispose);
+
+      final delivered = <SensorReading>[];
+      final connection = ConnectionSimulator(
+        deviceIds: simulator.deviceIds,
+        onDeliverReading: delivered.add,
+        autoDisconnectEnabled: false,
+      );
+      addTearDown(connection.dispose);
+
+      final sub = simulator.readings.listen(connection.handleGeneratedReading);
+      addTearDown(sub.cancel);
+
+      // Online live delivery does NOT increment syncedCount
+      simulator.emitSlotsForTesting(4);
+      await Future<void>.delayed(Duration.zero);
+      expect(connection.syncedCountOf('DEVICE_01'), 0);
+
+      // Cycle 1: Auto-sync on reconnect (5 readings)
+      connection.setDeviceOnline('DEVICE_01', false);
+      simulator.emitSlotsForTesting(5);
+      await Future<void>.delayed(Duration.zero);
+      expect(connection.bufferedCountOf('DEVICE_01'), 5);
+      expect(connection.syncedCountOf('DEVICE_01'), 0);
+
+      connection.setDeviceOnline('DEVICE_01', true);
+      expect(connection.bufferedCountOf('DEVICE_01'), 0);
+      expect(connection.syncedCountOf('DEVICE_01'), 5);
+
+      // Calling manual sync afterwards does not double-count
+      expect(connection.syncDeviceBacklog('DEVICE_01'), 0);
+      expect(connection.syncedCountOf('DEVICE_01'), 5);
+
+      // Cycle 2: Manual sync (autoSyncOnReconnect = false, 7 readings)
+      connection.autoSyncOnReconnect = false;
+      connection.setDeviceOnline('DEVICE_01', false);
+      simulator.emitSlotsForTesting(7);
+      await Future<void>.delayed(Duration.zero);
+      expect(connection.bufferedCountOf('DEVICE_01'), 7);
+
+      connection.setDeviceOnline('DEVICE_01', true);
+      expect(connection.bufferedCountOf('DEVICE_01'), 7);
+      expect(connection.syncedCountOf('DEVICE_01'), 5);
+
+      expect(connection.syncDeviceBacklog('DEVICE_01'), 7);
+      expect(connection.bufferedCountOf('DEVICE_01'), 0);
+      expect(connection.syncedCountOf('DEVICE_01'), 12);
+      expect(connection.syncedCountOf('DEVICE_02'), 0);
+    });
+
+    test('tracks permanentlyLostCount independently and preserves counters across stop/start until reset', () async {
+      final simulator = DeviceSimulator();
+      addTearDown(simulator.dispose);
+
+      final connection = ConnectionSimulator(
+        deviceIds: simulator.deviceIds,
+        onDeliverReading: (_) {},
+        autoDisconnectEnabled: false,
+      );
+      addTearDown(connection.dispose);
+
+      final sub = simulator.readings.listen(connection.handleGeneratedReading);
+      addTearDown(sub.cancel);
+
+      connection.injectDropNext('DEVICE_03', count: 10);
+      simulator.emitSlotsForTesting(12);
+      await Future<void>.delayed(Duration.zero);
+
+      expect(connection.permanentlyLostCountOf('DEVICE_03'), 10);
+      expect(connection.bufferedCountOf('DEVICE_03'), 0);
+      expect(connection.syncedCountOf('DEVICE_03'), 0);
+      expect(connection.permanentlyLostCountOf('DEVICE_04'), 0);
+
+      // Stop and start does not reset counters
+      connection.stop();
+      connection.start();
+      expect(connection.permanentlyLostCountOf('DEVICE_03'), 10);
+
+      // Explicit reset clears all counters
+      connection.reset();
+      expect(connection.permanentlyLostCountOf('DEVICE_03'), 0);
+      expect(connection.syncedCountOf('DEVICE_03'), 0);
+      expect(connection.bufferedCountOf('DEVICE_03'), 0);
+    });
   });
 }
 

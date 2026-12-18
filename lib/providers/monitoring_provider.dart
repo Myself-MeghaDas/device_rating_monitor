@@ -231,6 +231,8 @@ class MonitoringProvider extends ChangeNotifier {
         id,
         status: _connectionSimulator.statusOf(id),
         bufferedCount: _connectionSimulator.bufferedCountOf(id),
+        syncedCount: _connectionSimulator.syncedCountOf(id),
+        permanentlyLostCount: _connectionSimulator.permanentlyLostCountOf(id),
       );
     }
     _dirtyDevices.clear();

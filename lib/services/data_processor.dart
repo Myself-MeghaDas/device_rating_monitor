@@ -140,6 +140,8 @@ class DataProcessor {
     String deviceId, {
     required DeviceStatus status,
     required int bufferedCount,
+    int syncedCount = 0,
+    int permanentlyLostCount = 0,
   }) {
     final state = _devices[deviceId];
     if (state == null) return DeviceSnapshot.initial(deviceId);
@@ -152,6 +154,8 @@ class DataProcessor {
       status: status,
       latestReading: state.latestReading,
       bufferedCount: bufferedCount,
+      syncedCount: syncedCount,
+      permanentlyLostCount: permanentlyLostCount,
       processedCount: state.processedCount,
       unresolvedMissingCount: state.unresolvedMissingSequences.length,
       duplicateCount: state.duplicateCount,

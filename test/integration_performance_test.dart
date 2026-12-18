@@ -321,12 +321,69 @@ void main() {
       // DEVICE_01 permanently lost seq 4..13 (10 readings); DEVICE_02 kept all 16
       expect(d1.processedCount, 6);
       expect(d1.unresolvedMissingCount, 10);
+      expect(d1.permanentlyLostCount, 10);
+      expect(d1.syncedCount, 0);
       expect(d1.readings.map((r) => r.sequenceNumber).toList(), [1, 2, 3, 14, 15, 16]);
       expect(buildContiguousSegments(d1.readings).length, 2);
 
       expect(d2.processedCount, 16);
       expect(d2.unresolvedMissingCount, 0);
+      expect(d2.permanentlyLostCount, 0);
       expect(buildContiguousSegments(d2.readings).length, 1);
+    });
+
+    testWidgets('DeviceCard displays BUF, SYNCED, LOST, and GAP counters and updates on reset', (
+      WidgetTester tester,
+    ) async {
+      tester.view.physicalSize = const Size(1400, 1200);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final simulator = DeviceSimulator();
+      final provider = MonitoringProvider(
+        deviceSimulator: simulator,
+        uiRefreshInterval: const Duration(milliseconds: 20),
+        monitorPlatformConnectivity: false,
+      )..setAutoDisconnectEnabled(false);
+
+      await tester.pumpWidget(
+        ChangeNotifierProvider.value(
+          value: provider,
+          child: const MaterialApp(
+            home: MonitoringDashboard(),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      expect(find.text('BUF'), findsWidgets);
+      expect(find.text('SYNCED'), findsWidgets);
+      expect(find.text('LOST'), findsWidgets);
+      expect(find.text('GAP'), findsWidgets);
+
+      // Buffer 4 readings on DEVICE_01, reconnect to sync, and lose 10 on DEVICE_02
+      provider.start();
+      provider.toggleDeviceConnection('DEVICE_01');
+      provider.injectDropNext('DEVICE_02', count: 10);
+      simulator.emitSlotsForTesting(4);
+      await tester.pump(const Duration(milliseconds: 40));
+
+      expect(provider.snapshotFor('DEVICE_01').bufferedCount, 4);
+      expect(provider.snapshotFor('DEVICE_02').permanentlyLostCount, 4);
+
+      provider.toggleDeviceConnection('DEVICE_01');
+      await tester.pump(const Duration(milliseconds: 40));
+      expect(provider.snapshotFor('DEVICE_01').bufferedCount, 0);
+      expect(provider.snapshotFor('DEVICE_01').syncedCount, 4);
+
+      // Reset clears all counters
+      provider.reset();
+      await tester.pump();
+      expect(provider.snapshotFor('DEVICE_01').syncedCount, 0);
+      expect(provider.snapshotFor('DEVICE_02').permanentlyLostCount, 0);
+
+      provider.dispose();
     });
   });
 }
