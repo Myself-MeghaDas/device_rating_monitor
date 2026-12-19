@@ -38,6 +38,12 @@ typedef PermanentLossCallback = void Function(
   int sequenceNumber,
 );
 
+/// Factory function for creating one-shot timers (injectable for testing).
+typedef TimerFactory = Timer Function(
+  Duration duration,
+  void Function() callback,
+);
+
 /// Simulates independent per-device network connectivity, offline buffering,
 /// automatic backlog recovery, and manual fault injection.
 ///
@@ -56,7 +62,11 @@ class ConnectionSimulator {
     this.autoDisconnectEnabled = true,
     this.autoSyncOnReconnect = true,
     math.Random? random,
-  }) : _random = random ?? math.Random() {
+    DateTime Function()? nowProvider,
+    TimerFactory? timerFactory,
+  }) : _random = random ?? math.Random(),
+       _nowProvider = nowProvider ?? DateTime.now,
+       _timerFactory = timerFactory ?? Timer.new {
     for (final id in deviceIds) {
       _states[id] = _DeviceNetworkState(id);
     }
@@ -70,6 +80,8 @@ class ConnectionSimulator {
   final Duration minOnlineInterval;
   final Duration maxOnlineInterval;
   final math.Random _random;
+  final DateTime Function() _nowProvider;
+  final TimerFactory _timerFactory;
 
   bool autoDisconnectEnabled;
   bool autoSyncOnReconnect;
@@ -197,7 +209,7 @@ class ConnectionSimulator {
       state.delayRemaining -= 1;
       final delay = state.delayDuration;
       late final Timer timer;
-      timer = Timer(delay, () {
+      timer = _timerFactory(delay, () {
         _delayedDeliveryTimers.remove(timer);
         if (_isDisposed) return;
         if (state.status == DeviceStatus.offline) {
@@ -343,7 +355,7 @@ class ConnectionSimulator {
       OfflineOutageRecord(
         id: outageId,
         deviceId: state.deviceId,
-        disconnectedAt: DateTime.now(),
+        disconnectedAt: _nowProvider(),
         bufferedCount: state.backlog.length,
         isSynced: false,
         reason: reason,
@@ -360,7 +372,7 @@ class ConnectionSimulator {
     final wasOffline = state.status == DeviceStatus.offline;
     state.status = DeviceStatus.online;
 
-    final now = DateTime.now();
+    final now = _nowProvider();
     _markOutageReconnected(state, now);
 
     if (autoSyncOnReconnect && state.backlog.isNotEmpty) {
@@ -420,7 +432,7 @@ class ConnectionSimulator {
           id: item.id,
           deviceId: item.deviceId,
           disconnectedAt: item.disconnectedAt,
-          reconnectedAt: item.reconnectedAt ?? DateTime.now(),
+          reconnectedAt: item.reconnectedAt ?? _nowProvider(),
           bufferedCount: item.bufferedCount,
           isSynced: true,
           reason: item.reason,
@@ -443,7 +455,7 @@ class ConnectionSimulator {
       maxOnlineInterval,
     );
 
-    state.disconnectTimer = Timer(onlineDelay, () {
+    state.disconnectTimer = _timerFactory(onlineDelay, () {
       if (!_isRunning || _isDisposed || state.manualOverride) return;
       _transitionToOffline(state);
       _scheduleReconnect(state);
@@ -459,7 +471,7 @@ class ConnectionSimulator {
       maxDisconnectDuration,
     );
 
-    state.reconnectTimer = Timer(offlineDuration, () {
+    state.reconnectTimer = _timerFactory(offlineDuration, () {
       if (_isDisposed || state.manualOverride) return;
       _transitionToOnline(state);
       if (_isRunning && autoDisconnectEnabled) {
@@ -485,4 +497,3 @@ class ConnectionSimulator {
     _delayedDeliveryTimers.clear();
   }
 }
-

@@ -312,5 +312,189 @@ void main() {
       ]);
       expect(d1.latestReading!.sequenceNumber, 15);
     });
+
+    test(
+      'random dropouts last between 2 and 5 seconds independently per device',
+      () {
+        final scheduler = _FakeTimerScheduler(
+          DateTime.utc(2026, 12, 20, 12, 0, 0),
+        );
+        final offlineStart = <String, DateTime>{};
+        final measuredDurations = <String, List<Duration>>{
+          'DEVICE_01': [],
+          'DEVICE_02': [],
+          'DEVICE_03': [],
+        };
+        var sawIndependentOffline = false;
+
+        late final ConnectionSimulator connection;
+        connection = ConnectionSimulator(
+          deviceIds: const ['DEVICE_01', 'DEVICE_02', 'DEVICE_03'],
+          onDeliverReading: (_) {},
+          onStateChanged: (deviceId) {
+            final status = connection.statusOf(deviceId);
+            if (status == DeviceStatus.offline) {
+              offlineStart[deviceId] = scheduler.now;
+              // Check that at least one other device remains online
+              final othersOnline = const ['DEVICE_01', 'DEVICE_02', 'DEVICE_03']
+                  .where((id) => id != deviceId)
+                  .any((id) => connection.statusOf(id) == DeviceStatus.online);
+              if (othersOnline) {
+                sawIndependentOffline = true;
+              }
+            } else {
+              final startedAt = offlineStart.remove(deviceId);
+              if (startedAt != null) {
+                measuredDurations[deviceId]!.add(
+                  scheduler.now.difference(startedAt),
+                );
+              }
+            }
+          },
+          random: math.Random(7),
+          nowProvider: () => scheduler.now,
+          timerFactory: scheduler.createTimer,
+        );
+        addTearDown(connection.dispose);
+
+        // Verify default 2-5 second configuration
+        expect(connection.minDisconnectDuration, const Duration(seconds: 2));
+        expect(connection.maxDisconnectDuration, const Duration(seconds: 5));
+
+        connection.start();
+
+        // Advance virtual clock until every device completes at least 2 cycles
+        var steps = 0;
+        while (measuredDurations.values.any((list) => list.length < 2) &&
+            steps < 100) {
+          expect(scheduler.fireNext(), isTrue);
+          steps += 1;
+        }
+
+        expect(sawIndependentOffline, isTrue);
+        for (final entry in measuredDurations.entries) {
+          expect(entry.value.length, greaterThanOrEqualTo(2));
+          for (final duration in entry.value) {
+            expect(duration, greaterThanOrEqualTo(const Duration(seconds: 2)));
+            expect(duration, lessThanOrEqualTo(const Duration(seconds: 5)));
+          }
+        }
+      },
+    );
+
+    test(
+      'random dropouts last between 2 and 5 seconds independently per device',
+      () {
+        final scheduler = _FakeTimerScheduler(
+          DateTime.utc(2026, 12, 20, 12, 0, 0),
+        );
+        final offlineStart = <String, DateTime>{};
+        final measuredDurations = <String, List<Duration>>{
+          'DEVICE_01': [],
+          'DEVICE_02': [],
+          'DEVICE_03': [],
+        };
+        var sawIndependentOffline = false;
+
+        late final ConnectionSimulator connection;
+        connection = ConnectionSimulator(
+          deviceIds: const ['DEVICE_01', 'DEVICE_02', 'DEVICE_03'],
+          onDeliverReading: (_) {},
+          onStateChanged: (deviceId) {
+            final status = connection.statusOf(deviceId);
+            if (status == DeviceStatus.offline) {
+              offlineStart[deviceId] = scheduler.now;
+              // Check that at least one other device remains online
+              final othersOnline = const ['DEVICE_01', 'DEVICE_02', 'DEVICE_03']
+                  .where((id) => id != deviceId)
+                  .any((id) => connection.statusOf(id) == DeviceStatus.online);
+              if (othersOnline) {
+                sawIndependentOffline = true;
+              }
+            } else {
+              final startedAt = offlineStart.remove(deviceId);
+              if (startedAt != null) {
+                measuredDurations[deviceId]!.add(
+                  scheduler.now.difference(startedAt),
+                );
+              }
+            }
+          },
+          random: math.Random(7),
+          nowProvider: () => scheduler.now,
+          timerFactory: scheduler.createTimer,
+        );
+        addTearDown(connection.dispose);
+
+        // Verify default 2-5 second configuration
+        expect(connection.minDisconnectDuration, const Duration(seconds: 2));
+        expect(connection.maxDisconnectDuration, const Duration(seconds: 5));
+
+        connection.start();
+
+        // Advance virtual clock until every device completes at least 2 cycles
+        var steps = 0;
+        while (measuredDurations.values.any((list) => list.length < 2) &&
+            steps < 100) {
+          expect(scheduler.fireNext(), isTrue);
+          steps += 1;
+        }
+
+        expect(sawIndependentOffline, isTrue);
+        for (final entry in measuredDurations.entries) {
+          expect(entry.value.length, greaterThanOrEqualTo(2));
+          for (final duration in entry.value) {
+            expect(duration, greaterThanOrEqualTo(const Duration(seconds: 2)));
+            expect(duration, lessThanOrEqualTo(const Duration(seconds: 5)));
+          }
+        }
+      },
+    );
   });
+}
+
+class _FakeTimer implements Timer {
+  _FakeTimer(this.fireAt, this.callback);
+
+  final DateTime fireAt;
+  final void Function() callback;
+  bool _isActive = true;
+
+  @override
+  bool get isActive => _isActive;
+
+  @override
+  int get tick => _isActive ? 0 : 1;
+
+  @override
+  void cancel() {
+    _isActive = false;
+  }
+}
+
+class _FakeTimerScheduler {
+  _FakeTimerScheduler(this.now);
+
+  DateTime now;
+  final List<_FakeTimer> _timers = [];
+
+  Timer createTimer(Duration duration, void Function() callback) {
+    final timer = _FakeTimer(now.add(duration), callback);
+    _timers.add(timer);
+    return timer;
+  }
+
+  bool fireNext() {
+    _timers.removeWhere((t) => !t.isActive);
+    if (_timers.isEmpty) return false;
+
+    _timers.sort((a, b) => a.fireAt.compareTo(b.fireAt));
+    final next = _timers.removeAt(0);
+    if (next.fireAt.isAfter(now)) {
+      now = next.fireAt;
+    }
+    next.cancel();
+    next.callback();
+    return true;
+  }
 }
