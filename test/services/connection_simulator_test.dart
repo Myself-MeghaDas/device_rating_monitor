@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:device_rating_monitor/models/device_model.dart';
 import 'package:device_rating_monitor/models/sensor_reading.dart';
 import 'package:device_rating_monitor/services/connection_simulator.dart';
+import 'package:device_rating_monitor/services/data_processor.dart';
 import 'package:device_rating_monitor/services/device_simulator.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -249,6 +250,67 @@ void main() {
       expect(connection.syncedCountOf('DEVICE_03'), 0);
       expect(connection.bufferedCountOf('DEVICE_03'), 0);
     });
+
+    test('integrates with DataProcessor so injectDropNext creates permanent unhealable gaps', () async {
+      final anchor = DateTime.utc(2026, 12, 19, 12, 0, 0);
+      final simulator = DeviceSimulator(nowProvider: () => anchor);
+      addTearDown(simulator.dispose);
+
+      final processor = DataProcessor(
+        deviceIds: simulator.deviceIds,
+        nowProvider: () => anchor,
+      );
+      final connection = ConnectionSimulator(
+        deviceIds: simulator.deviceIds,
+        onDeliverReading: processor.ingest,
+        onPermanentLoss: processor.markPermanentlyLost,
+        autoDisconnectEnabled: false,
+      );
+      addTearDown(connection.dispose);
+
+      final sub = simulator.readings.listen(connection.handleGeneratedReading);
+      addTearDown(sub.cancel);
+
+      // Emit seq 1..3 normally
+      simulator.emitSlotsForTesting(3, startTime: anchor);
+      await Future<void>.delayed(Duration.zero);
+
+      // Permanently discard next 10 readings (seq 4..13) on DEVICE_01
+      connection.injectDropNext('DEVICE_01', count: 10);
+      simulator.emitSlotsForTesting(10, startTime: anchor);
+      await Future<void>.delayed(Duration.zero);
+
+      // Emit seq 14..15 normally
+      simulator.emitSlotsForTesting(2, startTime: anchor);
+      await Future<void>.delayed(Duration.zero);
+
+      // Attempt to deliver a late reading for discarded seq 8 directly
+      final lateForLost = SensorReading(
+        deviceId: 'DEVICE_01',
+        sequenceNumber: 8,
+        deviceTimestamp: anchor.add(const Duration(milliseconds: 8 * 20)),
+        sensorValue: 77.0,
+      );
+      expect(processor.ingest(lateForLost), IngestResult.duplicate);
+
+      final d1 = processor.buildDeviceSnapshot(
+        'DEVICE_01',
+        status: connection.statusOf('DEVICE_01'),
+        bufferedCount: connection.bufferedCountOf('DEVICE_01'),
+        syncedCount: connection.syncedCountOf('DEVICE_01'),
+        permanentlyLostCount: connection.permanentlyLostCountOf('DEVICE_01'),
+      );
+      expect(d1.permanentlyLostCount, 10);
+      expect(d1.unresolvedMissingCount, 10);
+      expect(d1.unresolvedMissingSequences, {4, 5, 6, 7, 8, 9, 10, 11, 12, 13});
+      expect(d1.readings.map((r) => r.sequenceNumber).toList(), [
+        1,
+        2,
+        3,
+        14,
+        15,
+      ]);
+      expect(d1.latestReading!.sequenceNumber, 15);
+    });
   });
 }
-
